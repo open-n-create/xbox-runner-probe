@@ -1,1 +1,150 @@
-{"osCaption":"Microsoft Windows Server 2025 Datacenter","osVersion":"10.0.26100","osBuild":"26100","appxPackages":[{"Name":"Microsoft.GamingApp","Version":"2701.1001.36.0","PackageFamilyName":"Microsoft.GamingApp_8wekyb3d8bbwe","InstallLocation":"C:\\Program Files\\WindowsApps\\Microsoft.GamingApp_2701.1001.36.0_x64__8wekyb3d8bbwe"},{"Name":"Microsoft.GamingServices","Version":"39.119.25001.0","PackageFamilyName":"Microsoft.GamingServices_8wekyb3d8bbwe","InstallLocation":"C:\\Program Files\\WindowsApps\\Microsoft.GamingServices_39.119.25001.0_x64__8wekyb3d8bbwe"},{"Name":"Microsoft.XboxIdentityProvider","Version":"12.130.16001.0","PackageFamilyName":"Microsoft.XboxIdentityProvider_8wekyb3d8bbwe","InstallLocation":"C:\\Program Files\\WindowsApps\\Microsoft.XboxIdentityProvider_12.130.16001.0_x64__8wekyb3d8bbwe"}],"appxQueryError":null,"matchingServices":[{"Name":"GamingServices","Status":4,"StartType":2},{"Name":"GamingServicesNet","Status":4,"StartType":2},{"Name":"XboxService","Status":1,"StartType":2}],"manifestAppId":"Microsoft.Xbox.App","manifestExecutable":"XboxPcAppCE.exe","manifestError":null,"launchAttempts":[{"method":"shell:AppsFolder manifest AUMID","error":null,"success":true,"aumid":"Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App"},{"method":"explorer shell:AppsFolder manifest AUMID","error":null,"success":true,"aumid":"Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App"},{"method":"direct exe","error":null,"success":true,"exe":"C:\\Program Files\\WindowsApps\\Microsoft.GamingApp_2701.1001.36.0_x64__8wekyb3d8bbwe\\XboxPcAppCE.exe"}],"appLaunched":true,"xboxProcesses":[{"ProcessName":"XboxPcApp","Id":7424,"StartTime":"2026-12-09T17:25:27.1349222+00:00"},{"ProcessName":"XboxPcAppFT","Id":1744,"StartTime":"2026-12-09T17:25:27.3798394+00:00"},{"ProcessName":"XboxPcTray","Id":724,"StartTime":"2026-12-09T17:25:28.6618264+00:00"}],"winmdPath":"C:\\Program Files\\WindowsApps\\Microsoft.GamingApp_2701.1001.36.0_x64__8wekyb3d8bbwe\\Microsoft.GamePlatform.Services.winmd","winmdXboxAuthManagerTypes":[],"winmdError":"MethodInvocationException","xboxAuthManagerTypeAvailable":false,"brokerAssemblyError":null,"saveOrCredentialTransferred":false,"xboxStorageCalled":false}
+{
+  "osCaption": "Microsoft Windows Server 2025 Datacenter",
+  "osVersion": "10.0.26100",
+  "osBuild": "26100",
+  "appxPackages": [
+    {
+      "Name": "Microsoft.GamingApp",
+      "Version": "2701.1001.36.0",
+      "PackageFamilyName": "Microsoft.GamingApp_8wekyb3d8bbwe",
+      "InstallLocation": "C:\\Program Files\\WindowsApps\\Microsoft.GamingApp_2701.1001.36.0_x64__8wekyb3d8bbwe"
+    },
+    {
+      "Name": "Microsoft.GamingServices",
+      "Version": "39.119.25001.0",
+      "PackageFamilyName": "Microsoft.GamingServices_8wekyb3d8bbwe",
+      "InstallLocation": "C:\\Program Files\\WindowsApps\\Microsoft.GamingServices_39.119.25001.0_x64__8wekyb3d8bbwe"
+    },
+    {
+      "Name": "Microsoft.XboxIdentityProvider",
+      "Version": "12.130.16001.0",
+      "PackageFamilyName": "Microsoft.XboxIdentityProvider_8wekyb3d8bbwe",
+      "InstallLocation": "C:\\Program Files\\WindowsApps\\Microsoft.XboxIdentityProvider_12.130.16001.0_x64__8wekyb3d8bbwe"
+    }
+  ],
+  "appxQueryError": null,
+  "matchingServices": [
+    {
+      "Name": "GamingServices",
+      "Status": 4,
+      "StartType": 2
+    },
+    {
+      "Name": "GamingServicesNet",
+      "Status": 4,
+      "StartType": 2
+    },
+    {
+      "Name": "XboxService",
+      "Status": 1,
+      "StartType": 2
+    }
+  ],
+  "manifestAppId": "Microsoft.Xbox.App",
+  "manifestExecutable": "XboxPcAppCE.exe",
+  "manifestError": null,
+  "launchAttempts": [
+    {
+      "error": null,
+      "success": true,
+      "aumid": "Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App",
+      "method": "shell:AppsFolder manifest AUMID"
+    }
+  ],
+  "appLaunched": true,
+  "xboxProcesses": [
+    {
+      "ProcessName": "XboxPcApp",
+      "Id": 1868,
+      "StartTime": "2026-12-09T17:38:40.8058248+00:00"
+    },
+    {
+      "ProcessName": "XboxPcAppFT",
+      "Id": 3896,
+      "StartTime": "2026-12-09T17:38:40.9217196+00:00"
+    },
+    {
+      "ProcessName": "XboxPcTray",
+      "Id": 10208,
+      "StartTime": "2026-12-09T17:38:41.6477468+00:00"
+    }
+  ],
+  "winmdPath": "C:\\Program Files\\WindowsApps\\Microsoft.GamingApp_2701.1001.36.0_x64__8wekyb3d8bbwe\\Microsoft.GamePlatform.Services.winmd",
+  "winmdTotalTypes": 270,
+  "winmdXboxAuthManagerTypes": [
+    "Microsoft.GamePlatform.Services.Identity.IXboxAuthManager",
+    "Microsoft.GamePlatform.Services.Identity.IXboxAuthManagerFactory",
+    "Microsoft.GamePlatform.Services.Identity.IXboxAuthManagerStatics",
+    "Microsoft.GamePlatform.Services.Identity.XboxAuthManager"
+  ],
+  "winmdAuthBrokerTypes": [
+    "Microsoft.GamePlatform.Services.Identity.AgeGroup",
+    "Microsoft.GamePlatform.Services.Identity.AuthResult",
+    "Microsoft.GamePlatform.Services.Identity.AuthResultStatus",
+    "Microsoft.GamePlatform.Services.Identity.ConsentState",
+    "Microsoft.GamePlatform.Services.Identity.DenyReason",
+    "Microsoft.GamePlatform.Services.Identity.DeviceUser",
+    "Microsoft.GamePlatform.Services.Identity.GamerPictureSize",
+    "Microsoft.GamePlatform.Services.Identity.GetMsaTicketOptions",
+    "Microsoft.GamePlatform.Services.Identity.Header",
+    "Microsoft.GamePlatform.Services.Identity.IDeviceUser",
+    "Microsoft.GamePlatform.Services.Identity.ISignOutDeferral",
+    "Microsoft.GamePlatform.Services.Identity.IStoreAccountProperties",
+    "Microsoft.GamePlatform.Services.Identity.ITokenRequest",
+    "Microsoft.GamePlatform.Services.Identity.ITokenRequestFactory",
+    "Microsoft.GamePlatform.Services.Identity.IUser",
+    "Microsoft.GamePlatform.Services.Identity.IUserEventArgs",
+    "Microsoft.GamePlatform.Services.Identity.IUserStateChangedEventArgs",
+    "Microsoft.GamePlatform.Services.Identity.IXboxAuthInitializationArgs",
+    "Microsoft.GamePlatform.Services.Identity.IXboxAuthInitializationArgsFactory",
+    "Microsoft.GamePlatform.Services.Identity.IXboxAuthManager",
+    "Microsoft.GamePlatform.Services.Identity.IXboxAuthManagerFactory",
+    "Microsoft.GamePlatform.Services.Identity.IXboxAuthManagerStatics",
+    "Microsoft.GamePlatform.Services.Identity.ModernGamertagProperties",
+    "Microsoft.GamePlatform.Services.Identity.MsaTicketRequestResult",
+    "Microsoft.GamePlatform.Services.Identity.Privilege",
+    "Microsoft.GamePlatform.Services.Identity.SignOutDeferral",
+    "Microsoft.GamePlatform.Services.Identity.StoreAccountProperties",
+    "Microsoft.GamePlatform.Services.Identity.TokenRequest",
+    "Microsoft.GamePlatform.Services.Identity.TokenRequestResult",
+    "Microsoft.GamePlatform.Services.Identity.User",
+    "Microsoft.GamePlatform.Services.Identity.UserChangeType",
+    "Microsoft.GamePlatform.Services.Identity.UserGamerPictureChangedEventArgs",
+    "Microsoft.GamePlatform.Services.Identity.UserPrivilegeResult",
+    "Microsoft.GamePlatform.Services.Identity.UserPropertiesChangedEventArgs",
+    "Microsoft.GamePlatform.Services.Identity.UserState",
+    "Microsoft.GamePlatform.Services.Identity.UserStateChangedEventArgs",
+    "Microsoft.GamePlatform.Services.Identity.XboxAuthInitializationArgs",
+    "Microsoft.GamePlatform.Services.Identity.XboxAuthManager",
+    "Microsoft.GamePlatform.Services.PackageIdentityType"
+  ],
+  "winmdError": null,
+  "apiInfoPresent": null,
+  "apiInfoError": "RuntimeException: Unable to find type [Windows.Foundation.Metadata.ApiInformation].",
+  "apiInfo51": "Unable to find type [Windows.Foundation.Metadata.ApiInformation]. At line:1 char:55 + ... .WindowsRuntime; [Windows.Foundation.Metadata.ApiInformation]::IsType ... +                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~     + CategoryInfo          : InvalidOperation: (Windows.Foundat....ApiInformation:TypeName) [], RuntimeException     + FullyQualifiedErrorId : TypeNotFound",
+  "apiInfo51Error": null,
+  "xboxAuthManagerTypeAvailable": false,
+  "brokerAssemblyError": null,
+  "inPackageParams": [
+    "PackageFamilyName",
+    "AppId",
+    "Command",
+    "Args",
+    "PreventBreakaway",
+    "Verbose",
+    "Debug",
+    "ErrorAction",
+    "WarningAction",
+    "InformationAction",
+    "ProgressAction",
+    "ErrorVariable",
+    "WarningVariable",
+    "InformationVariable",
+    "OutVariable",
+    "OutBuffer",
+    "PipelineVariable"
+  ],
+  "inPackageError": null,
+  "saveOrCredentialTransferred": false,
+  "xboxStorageCalled": false
+}
