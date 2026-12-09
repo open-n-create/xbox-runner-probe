@@ -15,17 +15,19 @@ class Program
     {
         string codePath = args[0];
         string resultPath = args[1];
-        // Xbox app client id for MSAL-style auth (used by Xbox auth
-        // libraries with the consumers authority). The Live-only clients
-        // 000000004424da1f and 0000000048183522 are not registered in
-        // the login.microsoftonline.com consumers directory.
-        string clientId = "000000004C12AE6F";
+        // All Xbox Live clients live on the legacy Live system
+        // (login.live.com), not in the modern sign-in directory, so
+        // MSAL cannot start a device-code flow for them. Use a public
+        // client that IS in the modern directory; the Microsoft account
+        // it puts in Windows is the same account, and that is what the
+        // Xbox app's broker looks for.
+        string clientId = "04b07795-8ddb-461a-bbee-02f9e1bf7b46"; // Azure CLI public client
         var app = PublicClientApplicationBuilder.Create(clientId)
-            .WithAuthority("https://login.microsoftonline.com/consumers")
+            .WithAuthority("https://login.microsoftonline.com/common")
             .WithBroker(new BrokerOptions(BrokerOptions.OperatingSystems.Windows))
             .WithRedirectUri("ms-appx-web://microsoft.authhost/")
             .Build();
-        string[] scopes = new[] { "XboxLive.signin" };
+        string[] scopes = new[] { "user.read" };
         try
         {
             var result = await app.AcquireTokenWithDeviceCode(scopes, dc =>
