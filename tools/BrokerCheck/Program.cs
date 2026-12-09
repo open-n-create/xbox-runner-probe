@@ -13,21 +13,17 @@
 // path AND prints the same JSON to stdout, so the result is visible in the
 // run log even if the file commit fails. Never writes tokens or signatures.
 using System.Runtime.WindowsRuntime;
-using System.Text.Json;
 using Microsoft.GamePlatform.Services.Identity;
 
 var output = args.Length > 0
     ? args[0]
     : Path.Combine(Path.GetTempPath(), "broker-check-result.json");
 
-var result = new Dictionary<string, object?>
-{
-    ["userFound"] = false,
-    ["xuid"] = null,
-    ["gamertag"] = null,
-    ["error"] = null,
-    ["timestamp"] = DateTime.UtcNow.ToString("o"),
-};
+bool userFound = false;
+string? xuid = null;
+string? gamertag = null;
+string? error = null;
+string timestamp = DateTime.UtcNow.ToString("o");
 
 try
 {
@@ -47,22 +43,32 @@ try
     User? user = await task;
     if (user is not null && !string.IsNullOrEmpty(user.XuidStr))
     {
-        result["userFound"] = true;
-        result["xuid"] = user.XuidStr;
-        result["gamertag"] = user.Gamertag;
+        userFound = true;
+        xuid = user.XuidStr;
+        gamertag = user.Gamertag;
     }
     else
     {
-        result["error"] = "No Xbox app account is signed in";
+        error = "No Xbox app account is signed in";
     }
 }
 catch (Exception ex)
 {
-    result["error"] = ex.GetType().Name + ": " + ex.Message;
+    error = ex.GetType().Name + ": " + ex.Message;
 }
 
 Console.WriteLine("stage: writing output");
-var json = JsonSerializer.Serialize(result);
+var json = "{\"userFound\":" + (userFound ? "true" : "false")
+    + ",\"xuid\":" + JsonStr(xuid)
+    + ",\"gamertag\":" + JsonStr(gamertag)
+    + ",\"error\":" + JsonStr(error)
+    + ",\"timestamp\":" + JsonStr(timestamp) + "}";
 File.WriteAllText(output, json);
 Console.WriteLine(json);
 return 0;
+
+static string JsonStr(string? s)
+{
+    if (s is null) return "null";
+    return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t") + "\"";
+}
