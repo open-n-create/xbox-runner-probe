@@ -27,7 +27,7 @@ class Program
             .WithBroker(new BrokerOptions(BrokerOptions.OperatingSystems.Windows))
             .WithRedirectUri("ms-appx-web://microsoft.authhost/")
             .Build();
-        string[] scopes = new[] { "user.read" };
+        string[] scopes = new[] { "https://management.core.windows.net//.default" }; // Azure CLI is pre-authorized for ARM; user.read trips a first-party consent error
         try
         {
             var result = await app.AcquireTokenWithDeviceCode(scopes, dc =>
