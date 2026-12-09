@@ -137,25 +137,11 @@ jobs:
             $winmdError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
           }
 
-          # Proper WinRT presence check for the broker type.
-          $apiInfoPresent = $null
-          $apiInfoError = $null
-          try {
-            Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
-            $apiInfoPresent = [Windows.Foundation.Metadata.ApiInformation]::IsTypePresent('Microsoft.GamePlatform.Services.Identity.XboxAuthManager')
-          } catch {
-            $apiInfoError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
-          }
-          # Same check in Windows PowerShell 5.1, where WinRT projections are native.
-          $apiInfo51 = $null
-          $apiInfo51Error = $null
-          try {
-            $out51 = powershell -NoProfile -Command "Add-Type -AssemblyName System.Runtime.WindowsRuntime; [Windows.Foundation.Metadata.ApiInformation]::IsTypePresent('Microsoft.GamePlatform.Services.Identity.XboxAuthManager')" 2>&1
-            $apiInfo51 = ($out51 -join ' ').Trim()
-          } catch {
-            $apiInfo51Error = $_.Exception.GetType().Name
-          }
-
+          # ApiInformation checks REMOVED: the type is not resolvable from
+          # PowerShell in either shell, and the PS 5.1 call's non-zero exit
+          # left $LASTEXITCODE=1 and failed the whole step in v4 even though
+          # the data was fine. The MetadataReader dump above is the real
+          # broker check.
           # Old GetType probe, kept for comparison.
           $assemblyLoaded = $false
           $assemblyError = $null
@@ -167,14 +153,29 @@ jobs:
             $assemblyError = $_.Exception.GetType().Name
           }
 
-          # Shape of the in-package cmdlet (SaveGarage's native broker runs
-          # code inside the Xbox app package with this). Only listing
-          # parameters this round, not calling it.
+          # Run a trivial command INSIDE the Xbox app package context via
+          # Invoke-CommandInDesktopPackage (the mechanism SaveGarage's
+          # native broker uses). Guarded with a 60s timeout so a hang cannot
+          # kill the step or the report commit.
           $inPackageParams = @()
+          $inPackageResult = $null
           $inPackageError = $null
           try {
             $cmd = Get-Command Invoke-CommandInDesktopPackage -ErrorAction Stop
             $inPackageParams = @($cmd.Parameters.Keys)
+            if ($pfn -and $manifestAppId) {
+              $sb = { [System.Environment]::UserName }
+              $j = Start-Job -ScriptBlock {
+                Invoke-CommandInDesktopPackage -PackageFamilyName $using:pfn -AppId $using:manifestAppId -Command $using:sb -ErrorAction Stop
+              } -ErrorAction Stop
+              if (Wait-Job $j -Timeout 60) {
+                $inPackageResult = ($j | Receive-Job | Out-String).Trim()
+              } else {
+                Stop-Job $j -ErrorAction SilentlyContinue
+                $inPackageError = 'timeout: in-package command did not finish in 60s'
+              }
+              Remove-Job $j -Force -ErrorAction SilentlyContinue
+            }
           } catch {
             $inPackageError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
           }
@@ -198,13 +199,10 @@ jobs:
             winmdXboxAuthManagerTypes = $winmdXboxAuthManagerTypes
             winmdAuthBrokerTypes = $winmdAuthBrokerTypes
             winmdError = $winmdError
-            apiInfoPresent = $apiInfoPresent
-            apiInfoError = $apiInfoError
-            apiInfo51 = $apiInfo51
-            apiInfo51Error = $apiInfo51Error
             xboxAuthManagerTypeAvailable = $assemblyLoaded
             brokerAssemblyError = $assemblyError
             inPackageParams = $inPackageParams
+            inPackageResult = $inPackageResult
             inPackageError = $inPackageError
             saveOrCredentialTransferred = $false
             xboxStorageCalled = $false
@@ -226,18 +224,20 @@ jobs:
             "- Total types in .winmd: $winmdTotalTypes",
             "- XboxAuthManager types in .winmd: $($winmdXboxAuthManagerTypes.Count)",
             "- Auth/Broker/Identity types in .winmd: $($winmdAuthBrokerTypes.Count)",
-            "- ApiInformation says type present: $apiInfoPresent",
-            "- ApiInformation (PS 5.1) says type present: $apiInfo51",
             "- XboxAuthManager type available (GetType): $assemblyLoaded",
+            "- In-package command result: $inPackageResult",
             '- Save or Xbox credential transferred: no',
             '- Xbox storage endpoint called: no'
           ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           if ($packageError) { Write-Output "AppX query error type: $packageError" }
           if ($manifestError) { Write-Output "Manifest error: $manifestError" }
           if ($winmdError) { Write-Output "WinMD probe error: $winmdError" }
-          if ($apiInfoError) { Write-Output "ApiInformation error: $apiInfoError" }
           if ($assemblyError) { Write-Output "Broker assembly probe error type: $assemblyError" }
           if ($inPackageError) { Write-Output "In-package cmdlet error: $inPackageError" }
+          # A diagnostic native call may leave $LASTEXITCODE non-zero; the
+          # GitHub pwsh wrapper fails the step on that even when the script
+          # ran fine (this is what killed v4). Reset it explicitly.
+          $LASTEXITCODE = 0
 
       - name: Commit preflight report
         shell: pwsh
