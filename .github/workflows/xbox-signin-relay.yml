@@ -53,8 +53,10 @@ jobs:
           $deadline = (Get-Date).AddSeconds(120)
           while (-not (Test-Path $codePath) -and (Get-Date) -lt $deadline -and -not $proc.HasExited) { Start-Sleep -Seconds 5 }
           if (-not (Test-Path $codePath)) {
-            $err = [ordered]@{ success = $false; error = 'helper did not produce a device code in 120s'; helperExited = $proc.HasExited }
-            ($err | ConvertTo-Json -Compress) | Out-File $resultPath -Encoding utf8
+            if (-not (Test-Path $resultPath)) {
+              $err = [ordered]@{ success = $false; error = 'helper did not produce a device code in 120s'; helperExited = $proc.HasExited }
+              ($err | ConvertTo-Json -Compress) | Out-File $resultPath -Encoding utf8
+            }
             git add relay/result.json
             git commit -m "Relay: no device code [skip ci]"
             git push
