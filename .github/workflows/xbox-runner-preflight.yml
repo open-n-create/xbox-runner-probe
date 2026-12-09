@@ -36,7 +36,7 @@ jobs:
             Select-Object Name, Version |
             Format-Table | Out-String | Write-Output
 
-      - name: Launch Xbox app, then probe broker types
+      - name: Read Xbox app manifest, try every launch method
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -56,19 +56,55 @@ jobs:
             Sort-Object Name |
             Select-Object Name, Status, StartType)
 
-          # Launch the Xbox app first. WinRT broker types register on
-          # first launch; the Dec 8 probe checked before any launch and found
-          # nothing. No sign-in happens here.
-          # NOTE: the Xbox app package is Microsoft.GamingApp, NOT
-          # Microsoft.XboxApp, so the AUMID uses GamingApp.
-          $appLaunched = $false
-          $appLaunchError = $null
-          $aumid = "Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.XboxApp"
+          # Read the real Application Id + Executable from the Xbox app's own
+          # manifest instead of guessing the AUMID. The previous probe used
+          # Microsoft.XboxApp, then Microsoft.GamingApp!Microsoft.XboxApp,
+          # and both failed with "cannot find the file specified".
+          $manifestAppId = $null
+          $manifestExecutable = $null
+          $manifestError = $null
+          $installLocation = $null
+          $pfn = $null
           try {
-            Start-Process "shell:AppsFolder\$aumid" -ErrorAction Stop
-            $appLaunched = $true
+            $pkg = Get-AppxPackage -AllUsers -ErrorAction Stop | Where-Object { $_.Name -eq 'Microsoft.GamingApp' } | Select-Object -First 1
+            if ($pkg) {
+              $installLocation = $pkg.InstallLocation
+              $pfn = $pkg.PackageFamilyName
+              $manifestPath = Join-Path $installLocation 'AppxManifest.xml'
+              [xml]$manifest = Get-Content -Path $manifestPath -ErrorAction Stop
+              $app = $manifest.Package.Applications.Application | Select-Object -First 1
+              $manifestAppId = $app.Id
+              $manifestExecutable = $app.Executable
+            }
           } catch {
-            $appLaunchError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
+            $manifestError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
+          }
+
+          # Try three launch methods and record each outcome.
+          $attempts = @()
+          if ($pfn -and $manifestAppId) {
+            $aumid = "$pfn!$manifestAppId"
+            try {
+              Start-Process "shell:AppsFolder\$aumid" -ErrorAction Stop
+              $attempts += @{ method = 'shell:AppsFolder manifest AUMID'; aumid = $aumid; success = $true; error = $null }
+            } catch {
+              $attempts += @{ method = 'shell:AppsFolder manifest AUMID'; aumid = $aumid; success = $false; error = $_.Exception.GetType().Name + ': ' + $_.Exception.Message }
+            }
+            try {
+              Start-Process "explorer.exe" -ArgumentList "shell:AppsFolder\$aumid" -ErrorAction Stop
+              $attempts += @{ method = 'explorer shell:AppsFolder manifest AUMID'; aumid = $aumid; success = $true; error = $null }
+            } catch {
+              $attempts += @{ method = 'explorer shell:AppsFolder manifest AUMID'; aumid = $aumid; success = $false; error = $_.Exception.GetType().Name + ': ' + $_.Exception.Message }
+            }
+          }
+          if ($installLocation -and $manifestExecutable) {
+            $exePath = Join-Path $installLocation $manifestExecutable
+            try {
+              Start-Process $exePath -ErrorAction Stop
+              $attempts += @{ method = 'direct exe'; exe = $exePath; success = $true; error = $null }
+            } catch {
+              $attempts += @{ method = 'direct exe'; exe = $exePath; success = $false; error = $_.Exception.GetType().Name + ': ' + $_.Exception.Message }
+            }
           }
           Start-Sleep -Seconds 30
           $xboxProcesses = @(Get-Process -ErrorAction SilentlyContinue |
@@ -97,7 +133,7 @@ jobs:
             $winmdError = $_.Exception.GetType().Name
           }
 
-          # Re-probe the broker type AFTER the app launch.
+          # Re-probe the broker type AFTER the launch attempts.
           $assemblyLoaded = $false
           $assemblyError = $null
           try {
@@ -108,6 +144,7 @@ jobs:
             $assemblyError = $_.Exception.GetType().Name
           }
 
+          $anyLaunchSucceeded = ($attempts | Where-Object { $_.success }).Count -gt 0
           $report = [ordered]@{
             osCaption = $os.Caption
             osVersion = $os.Version
@@ -115,8 +152,11 @@ jobs:
             appxPackages = $packages
             appxQueryError = $packageError
             matchingServices = $services
-            appLaunched = $appLaunched
-            appLaunchError = $appLaunchError
+            manifestAppId = $manifestAppId
+            manifestExecutable = $manifestExecutable
+            manifestError = $manifestError
+            launchAttempts = $attempts
+            appLaunched = $anyLaunchSucceeded
             xboxProcesses = $xboxProcesses
             winmdPath = $winmdPath
             winmdXboxAuthManagerTypes = $winmdTypes
@@ -135,7 +175,9 @@ jobs:
             "- OS: $($os.Caption) ($($os.Version), build $($os.BuildNumber))",
             "- Matching Xbox/Gaming Services AppX packages: $($packages.Count)",
             "- Matching Windows services: $($services.Count)",
-            "- Xbox app launched: $appLaunched",
+            "- Manifest Application Id: $manifestAppId",
+            "- Manifest Executable: $manifestExecutable",
+            "- Launch attempts: $($attempts.Count), succeeded: $(($attempts | Where-Object { $_.success }).Count)",
             "- Xbox processes running: $($xboxProcesses.Count)",
             "- Broker .winmd found: $($null -ne $winmdPath)",
             "- XboxAuthManager types in .winmd: $($winmdTypes.Count)",
@@ -144,7 +186,7 @@ jobs:
             '- Xbox storage endpoint called: no'
           ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           if ($packageError) { Write-Output "AppX query error type: $packageError" }
-          if ($appLaunchError) { Write-Output "App launch error: $appLaunchError" }
+          if ($manifestError) { Write-Output "Manifest error: $manifestError" }
           if ($winmdError) { Write-Output "WinMD probe error type: $winmdError" }
           if ($assemblyError) { Write-Output "Broker assembly probe error type: $assemblyError" }
 
