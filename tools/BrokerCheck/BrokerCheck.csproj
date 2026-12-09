@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BrokerCheck</AssemblyName>
+  </PropertyGroup>
+  <!-- The winmd path is passed by the workflow, which finds the installed
+       Xbox app first: dotnet build /p:GamePlatformWinmd="<path>\Microsoft.GamePlatform.Services.winmd" -->
+  <ItemGroup>
+    <Reference Include="Microsoft.GamePlatform.Services" Condition="'$(GamePlatformWinmd)' != ''">
+      <HintPath>$(GamePlatformWinmd)</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>

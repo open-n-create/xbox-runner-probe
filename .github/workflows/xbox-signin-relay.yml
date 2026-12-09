@@ -37,6 +37,17 @@ jobs:
         run: |
           dotnet build tools/DeviceCodeHelper/DeviceCodeHelper.csproj -c Release
 
+      - name: Build broker check (C#)
+        # Fail fast here, before asking the user to sign in, if the C#
+        # broker check does not compile against the installed Xbox app.
+        shell: pwsh
+        run: |
+          $pkg = Get-AppxPackage -Name 'Microsoft.GamingApp' -ErrorAction Stop | Select-Object -First 1
+          $winmd = Join-Path $pkg.InstallLocation 'Microsoft.GamePlatform.Services.winmd'
+          if (-not (Test-Path $winmd)) { throw "winmd not found at $winmd" }
+          Write-Output "winmd: $winmd"
+          dotnet build tools/BrokerCheck/BrokerCheck.csproj -c Release "/p:GamePlatformWinmd=$winmd"
+
       - name: Request device code and relay it
         shell: pwsh
         run: |
@@ -109,17 +120,22 @@ jobs:
             $aumid = "$pfn!$appId"
             try { Start-Process "shell:AppsFolder\$aumid" -ErrorAction Stop; Write-Output "Xbox app launched ($aumid)" } catch { Write-Output "Xbox app launch failed: $($_.Exception.Message)" }
             Start-Sleep -Seconds 30
-            $probeSrc = Join-Path $env:GITHUB_WORKSPACE 'tools/signin-check.ps1'
-            $probeDst = Join-Path $env:TEMP 'signin-check.ps1'
-            Copy-Item -LiteralPath $probeSrc -Destination $probeDst -Force
+            # C# broker check (tools/BrokerCheck). The PowerShell version
+            # (tools/signin-check.ps1) stalled twice with no output at all,
+            # so the check now runs as a console app: awaiting the WinRT
+            # async call on an MTA thread cannot deadlock the way the
+            # PowerShell STA wait could. The .ps1 stays in the repo as the
+            # fallback. The exe is run from its build folder so its
+            # runtimeconfig + dll sit next to it.
+            $exe = Join-Path $env:GITHUB_WORKSPACE 'tools/BrokerCheck/bin/Release/net8.0-windows10.0.19041.0/BrokerCheck.exe'
+            if (-not (Test-Path $exe)) { throw "BrokerCheck.exe not found at $exe" }
             $outPath = Join-Path $env:TEMP 'signin-check-result.json'
             if (Test-Path $outPath) { Remove-Item $outPath -Force }
-            $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-            $args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $probeDst + '" -Output "' + $outPath + '"'
+            $args = '"' + $outPath + '"'
             $job = Start-Job -ScriptBlock {
-              param($pfn, $appId, $ps51, $args)
-              Invoke-CommandInDesktopPackage -PackageFamilyName $pfn -AppId $appId -PreventBreakaway -Command $ps51 -Args $args
-            } -ArgumentList $pfn, $appId, $ps51, $args
+              param($pfn, $appId, $exe, $args)
+              Invoke-CommandInDesktopPackage -PackageFamilyName $pfn -AppId $appId -PreventBreakaway -Command $exe -Args $args
+            } -ArgumentList $pfn, $appId, $exe, $args
             if (-not (Wait-Job $job -Timeout 120)) {
               Stop-Job $job -ErrorAction SilentlyContinue
               throw 'in-package invoke timed out (120s)'

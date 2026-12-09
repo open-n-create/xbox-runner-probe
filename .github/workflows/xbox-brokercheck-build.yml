@@ -1,0 +1,43 @@
+name: BrokerCheck (C#) build check
+
+# Manual only. Proves the C# in-package broker check compiles against the
+# real Xbox app winmd on the runner, with no sign-in and no save access.
+# Run this after changing tools/BrokerCheck before touching the relay.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-check:
+    name: Build the C# broker check against the installed Xbox app
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install Xbox packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          winget install --id 9MWPM2CQNLHN --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          winget install --id 9MV0B5HZVK9Z --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          winget install --id 9WZDNCRD1HKW --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '(?i)xbox|gamingservices|gamingapp' } |
+            Select-Object Name, Version | Format-Table | Out-String | Write-Output
+
+      - name: Build BrokerCheck
+        shell: pwsh
+        run: |
+          $pkg = Get-AppxPackage -Name 'Microsoft.GamingApp' -ErrorAction Stop | Select-Object -First 1
+          $winmd = Join-Path $pkg.InstallLocation 'Microsoft.GamePlatform.Services.winmd'
+          if (-not (Test-Path $winmd)) { throw "winmd not found at $winmd" }
+          Write-Output "winmd: $winmd"
+          dotnet build tools/BrokerCheck/BrokerCheck.csproj -c Release "/p:GamePlatformWinmd=$winmd"
+          $exe = 'tools/BrokerCheck/bin/Release/net8.0-windows10.0.19041.0/BrokerCheck.exe'
+          if (-not (Test-Path $exe)) { throw "BrokerCheck.exe was not produced" }
+          Write-Output "BUILD_OK $exe"
