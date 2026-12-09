@@ -1,0 +1,162 @@
+name: Windows Xbox runner preflight
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  inspect-runner:
+    name: Inspect runner without Xbox login or storage access
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install Xbox packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          # Store IDs verified Dec 8: these three install clean on windows-2025.
+          winget install --id 9MWPM2CQNLHN --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          Write-Output "GamingServices winget exit: $LASTEXITCODE"
+          winget install --id 9MV0B5HZVK9Z --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          Write-Output "XboxApp winget exit: $LASTEXITCODE"
+          winget install --id 9WZDNCRD1HKW --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          Write-Output "XboxIdentityProvider winget exit: $LASTEXITCODE"
+          Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '(?i)xbox|gamingservices' } |
+            Sort-Object Name |
+            Select-Object Name, Version |
+            Format-Table | Out-String | Write-Output
+
+      - name: Launch Xbox app, then probe broker types
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $os = Get-CimInstance Win32_OperatingSystem
+          $packages = @()
+          $packageError = $null
+          try {
+            $packages = @(Get-AppxPackage -AllUsers -ErrorAction Stop |
+              Where-Object { $_.Name -match '(?i)xbox|gamingservices' } |
+              Sort-Object Name |
+              Select-Object Name, Version, PackageFamilyName, InstallLocation)
+          } catch {
+            $packageError = $_.Exception.GetType().Name
+          }
+          $services = @(Get-Service -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '(?i)xbox|gamingservices' } |
+            Sort-Object Name |
+            Select-Object Name, Status, StartType)
+
+          # THE FIX: launch the Xbox app first. WinRT broker types register on
+          # first launch; the Dec 8 probe checked before any launch and found
+          # nothing. No sign-in happens here.
+          $appLaunched = $false
+          $appLaunchError = $null
+          $aumid = "Microsoft.XboxApp_8wekyb3d8bbwe!Microsoft.XboxApp"
+          try {
+            Start-Process "shell:AppsFolder\$aumid" -ErrorAction Stop
+            $appLaunched = $true
+          } catch {
+            $appLaunchError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
+          }
+          Start-Sleep -Seconds 30
+          $xboxProcesses = @(Get-Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProcessName -match '(?i)xbox' } |
+            Select-Object ProcessName, Id, StartTime)
+
+          # Dump real types from the broker .winmd, if reachable.
+          $winmdPath = $null
+          $winmdTypes = @()
+          $winmdError = $null
+          try {
+            $found = Get-ChildItem -Path "$env:ProgramFiles\WindowsApps" -Filter "Microsoft.GamePlatform.Services.winmd" -Recurse -ErrorAction Stop |
+              Select-Object -First 1
+            if ($found) {
+              $winmdPath = $found.FullName
+              try {
+                $asm = [System.Reflection.Assembly]::LoadFrom($found.FullName)
+                $winmdTypes = @($asm.GetTypes() |
+                  Where-Object { $_.FullName -match '(?i)XboxAuthManager' } |
+                  Select-Object -ExpandProperty FullName)
+              } catch {
+                $winmdError = $_.Exception.GetType().Name
+              }
+            }
+          } catch {
+            $winmdError = $_.Exception.GetType().Name
+          }
+
+          # Re-probe the broker type AFTER the app launch.
+          $assemblyLoaded = $false
+          $assemblyError = $null
+          try {
+            Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
+            $type = [Type]::GetType('Microsoft.GamePlatform.Services.Identity.XboxAuthManager, Microsoft.GamePlatform.Services, ContentType=WindowsRuntime', $false)
+            $assemblyLoaded = $null -ne $type
+          } catch {
+            $assemblyError = $_.Exception.GetType().Name
+          }
+
+          $report = [ordered]@{
+            osCaption = $os.Caption
+            osVersion = $os.Version
+            osBuild = $os.BuildNumber
+            appxPackages = $packages
+            appxQueryError = $packageError
+            matchingServices = $services
+            appLaunched = $appLaunched
+            appLaunchError = $appLaunchError
+            xboxProcesses = $xboxProcesses
+            winmdPath = $winmdPath
+            winmdXboxAuthManagerTypes = $winmdTypes
+            winmdError = $winmdError
+            xboxAuthManagerTypeAvailable = $assemblyLoaded
+            brokerAssemblyError = $assemblyError
+            saveOrCredentialTransferred = $false
+            xboxStorageCalled = $false
+          }
+          $json = $report | ConvertTo-Json -Depth 6 -Compress
+          Write-Output $json
+          $json | Out-File -FilePath preflight-report.json -Encoding utf8
+          @(
+            '## Windows Xbox runner preflight',
+            '',
+            "- OS: $($os.Caption) ($($os.Version), build $($os.BuildNumber))",
+            "- Matching Xbox/Gaming Services AppX packages: $($packages.Count)",
+            "- Matching Windows services: $($services.Count)",
+            "- Xbox app launched: $appLaunched",
+            "- Xbox processes running: $($xboxProcesses.Count)",
+            "- Broker .winmd found: $($null -ne $winmdPath)",
+            "- XboxAuthManager types in .winmd: $($winmdTypes.Count)",
+            "- XboxAuthManager type available: $assemblyLoaded",
+            '- Save or Xbox credential transferred: no',
+            '- Xbox storage endpoint called: no'
+          ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          if ($packageError) { Write-Output "AppX query error type: $packageError" }
+          if ($appLaunchError) { Write-Output "App launch error: $appLaunchError" }
+          if ($winmdError) { Write-Output "WinMD probe error type: $winmdError" }
+          if ($assemblyError) { Write-Output "Broker assembly probe error type: $assemblyError" }
+
+      - name: Commit preflight report
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          git config user.name "muse-preflight"
+          git config user.email "muse-preflight@local"
+          git add preflight-report.json
+          if (git status --porcelain) {
+            git commit -m "Preflight report [skip ci]"
+            git push
+            Write-Output "Report committed."
+          } else {
+            Write-Output "No report changes to commit."
+          }
