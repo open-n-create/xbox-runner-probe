@@ -79,6 +79,57 @@ jobs:
             $manifestError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
           }
 
+          # In-package attempt, SaveGarage-style (v6): run a probe script
+          # INSIDE the Xbox app package via Invoke-CommandInDesktopPackage,
+          # exactly how SaveGarage's launch_xbox_app_broker.ps1 does it:
+          # -Command is powershell.exe (a path), -Args carries the script,
+          # -PreventBreakaway set. v5 passed a scriptblock as -Command and
+          # stalled. Done COLD (no pre-launch) so the cmdlet activates the
+          # package itself, like SaveGarage. The Invoke runs in a background
+          # job with a 120s timeout so a hang cannot kill the step; then we
+          # poll up to 240s for the probe's output file.
+          $inPackageParams = @()
+          $inPackageResult = $null
+          $inPackageError = $null
+          try {
+            $cmd = Get-Command Invoke-CommandInDesktopPackage -ErrorAction Stop
+            $inPackageParams = @($cmd.Parameters.Keys)
+            if ($pfn -and $manifestAppId) {
+              $probeSrc = Join-Path $env:GITHUB_WORKSPACE 'tools/in-package-probe.ps1'
+              $probeScript = Join-Path $env:TEMP 'in-package-probe.ps1'
+              $probeOutput = Join-Path $env:TEMP 'in-package-result.json'
+              if (Test-Path $probeOutput) { Remove-Item $probeOutput -Force }
+              Copy-Item $probeSrc $probeScript -Force -ErrorAction Stop
+              $psExe = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe'
+              $brokerArgs = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $probeScript + '" -Output "' + $probeOutput + '"'
+              $j = Start-Job -ScriptBlock {
+                Invoke-CommandInDesktopPackage -PackageFamilyName $using:pfn -AppId $using:manifestAppId -Command $using:psExe -Args $using:brokerArgs -PreventBreakaway -ErrorAction Stop
+              } -ErrorAction Stop
+              if (Wait-Job $j -Timeout 120) {
+                try {
+                  Receive-Job $j -ErrorAction Stop | Out-Null
+                } catch {
+                  $inPackageError = 'invoke error: ' + $_.Exception.GetType().Name + ': ' + $_.Exception.Message
+                }
+              } else {
+                Stop-Job $j -ErrorAction SilentlyContinue
+                $inPackageError = 'timeout: Invoke-CommandInDesktopPackage did not return in 120s'
+              }
+              Remove-Job $j -Force -ErrorAction SilentlyContinue
+              if (-not $inPackageError) {
+                $deadline = (Get-Date).AddSeconds(240)
+                while (-not (Test-Path $probeOutput) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+                if (Test-Path $probeOutput) {
+                  $inPackageResult = (Get-Content $probeOutput -Raw).Trim()
+                } else {
+                  $inPackageError = 'timeout: in-package probe output did not appear in 240s'
+                }
+              }
+            }
+          } catch {
+            $inPackageError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
+          }
+
           # Launch with the manifest AUMID (proven to work in the last run).
           $attempts = @()
           if ($pfn -and $manifestAppId) {
@@ -151,33 +202,6 @@ jobs:
             $assemblyLoaded = $null -ne $type
           } catch {
             $assemblyError = $_.Exception.GetType().Name
-          }
-
-          # Run a trivial command INSIDE the Xbox app package context via
-          # Invoke-CommandInDesktopPackage (the mechanism SaveGarage's
-          # native broker uses). Guarded with a 60s timeout so a hang cannot
-          # kill the step or the report commit.
-          $inPackageParams = @()
-          $inPackageResult = $null
-          $inPackageError = $null
-          try {
-            $cmd = Get-Command Invoke-CommandInDesktopPackage -ErrorAction Stop
-            $inPackageParams = @($cmd.Parameters.Keys)
-            if ($pfn -and $manifestAppId) {
-              $sb = { [System.Environment]::UserName }
-              $j = Start-Job -ScriptBlock {
-                Invoke-CommandInDesktopPackage -PackageFamilyName $using:pfn -AppId $using:manifestAppId -Command $using:sb -ErrorAction Stop
-              } -ErrorAction Stop
-              if (Wait-Job $j -Timeout 60) {
-                $inPackageResult = ($j | Receive-Job | Out-String).Trim()
-              } else {
-                Stop-Job $j -ErrorAction SilentlyContinue
-                $inPackageError = 'timeout: in-package command did not finish in 60s'
-              }
-              Remove-Job $j -Force -ErrorAction SilentlyContinue
-            }
-          } catch {
-            $inPackageError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
           }
 
           $anyLaunchSucceeded = ($attempts | Where-Object { $_.success }).Count -gt 0
