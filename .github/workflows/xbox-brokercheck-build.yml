@@ -45,3 +45,42 @@ jobs:
           $exe = 'tools/BrokerCheck/bin/Release/net48/BrokerCheck.exe'
           if (-not (Test-Path $exe)) { throw "BrokerCheck.exe was not produced" }
           Write-Output "BUILD_OK $exe"
+
+      # Diagnostic (no sign-in, no save access): run the built exe OUTSIDE
+      # the Xbox app package, directly in pwsh, with the output in the
+      # workspace (NOT $env:TEMP, in case TEMP is redirected inside the
+      # package). This separates "the exe itself is broken" from "the
+      # in-package execution is what stalls" — the in-package run stalled
+      # 3 times with no output file and no stage markers. The step never
+      # fails the workflow: an error JSON is still a useful result.
+      - name: Run BrokerCheck OUTSIDE the package
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'tools/BrokerCheck/bin/Release/net48/BrokerCheck.exe'
+          $out = Join-Path $env:GITHUB_WORKSPACE 'brokercheck-outside.json'
+          Write-Output "exe: $exe"
+          Write-Output "output: $out"
+          if (Test-Path $out) { Remove-Item $out -Force }
+          $proc = Start-Process -FilePath $exe -ArgumentList @("`"$out`"") -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $env:GITHUB_WORKSPACE 'brokercheck-outside.stdout.txt') -RedirectStandardError (Join-Path $env:GITHUB_WORKSPACE 'brokercheck-outside.stderr.txt')
+          $finished = $proc.WaitForExit(120000)
+          if (-not $finished) {
+            Write-Output "TIMEOUT: exe did not exit within 120s — killing it"
+            try { $proc.Kill($true) } catch { Write-Output "kill failed: $_" }
+            Start-Sleep -Seconds 2
+          }
+          Write-Output "exit code: $($proc.ExitCode)"
+          Write-Output "--- stdout ---"
+          $stdoutFile = Join-Path $env:GITHUB_WORKSPACE 'brokercheck-outside.stdout.txt'
+          if (Test-Path $stdoutFile) { Get-Content $stdoutFile -Raw | Write-Output } else { Write-Output "(no stdout file)" }
+          Write-Output "--- stderr ---"
+          $stderrFile = Join-Path $env:GITHUB_WORKSPACE 'brokercheck-outside.stderr.txt'
+          if (Test-Path $stderrFile) { Get-Content $stderrFile -Raw | Write-Output } else { Write-Output "(no stderr file)" }
+          Write-Output "--- output file ---"
+          if (Test-Path $out) {
+            Write-Output "brokercheck-outside.json EXISTS"
+            Get-Content $out -Raw | Write-Output
+          } else {
+            Write-Output "brokercheck-outside.json NOT CREATED"
+          }
+          exit 0
