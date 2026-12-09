@@ -109,24 +109,24 @@ jobs:
             if ($found) {
               $winmdPath = $found.FullName
               $cs = 'using System;
-using System.IO;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
-public static class WinmdLister {
-  public static string[] ListTypes(string path) {
-    using var fs = File.OpenRead(path);
-    using var pe = new PEReader(fs);
-    var md = pe.GetMetadataReader();
-    var list = new System.Collections.Generic.List<string>();
-    foreach (var h in md.TypeDefinitions) {
-      var td = md.GetTypeDefinition(h);
-      var ns = md.GetString(td.Namespace);
-      var name = md.GetString(td.Name);
-      list.Add(string.IsNullOrEmpty(ns) ? name : ns + "." + name);
-    }
-    return list.ToArray();
-  }
-}'
+              using System.IO;
+              using System.Reflection.Metadata;
+              using System.Reflection.PortableExecutable;
+              public static class WinmdLister {
+                public static string[] ListTypes(string path) {
+                  using var fs = File.OpenRead(path);
+                  using var pe = new PEReader(fs);
+                  var md = pe.GetMetadataReader();
+                  var list = new System.Collections.Generic.List<string>();
+                  foreach (var h in md.TypeDefinitions) {
+                    var td = md.GetTypeDefinition(h);
+                    var ns = md.GetString(td.Namespace);
+                    var name = md.GetString(td.Name);
+                    list.Add(string.IsNullOrEmpty(ns) ? name : ns + "." + name);
+                  }
+                  return list.ToArray();
+                }
+              }'
               Add-Type -TypeDefinition $cs -ErrorAction Stop
               $allTypes = [WinmdLister]::ListTypes($winmdPath)
               $winmdTotalTypes = $allTypes.Count
