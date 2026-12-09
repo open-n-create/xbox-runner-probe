@@ -37,7 +37,7 @@ jobs:
           $winmd = Join-Path $pkg.InstallLocation 'Microsoft.GamePlatform.Services.winmd'
           if (-not (Test-Path $winmd)) { throw "winmd not found at $winmd" }
           Write-Output "winmd: $winmd"
-          $sdkDir = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata' -Directory -ErrorAction Stop | Sort-Object Name -Descending | Select-Object -First 1
+          $sdkDir = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\UnionMetadata' -Directory -ErrorAction Stop | Where-Object { $_.Name -match '^\d+\.\d+\.\d+\.\d+$' } | Sort-Object Name -Descending | Select-Object -First 1
           $windowsWinmd = Join-Path $sdkDir.FullName 'Windows.winmd'
           if (-not (Test-Path $windowsWinmd)) { throw "Windows.winmd not found at $windowsWinmd" }
           Write-Output "windows winmd: $windowsWinmd"
