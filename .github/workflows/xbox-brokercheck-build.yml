@@ -46,6 +46,26 @@ jobs:
           if (-not (Test-Path $exe)) { throw "BrokerCheck.exe was not produced" }
           Write-Output "BUILD_OK $exe"
 
+      - name: Run BrokerCheck outside the package (diagnostic)
+        # The in-package check stalled 3x with no output file at all.
+        # This runs the same exe directly (not in-package) to prove whether
+        # the exe itself runs and writes a file. It will report no user
+        # outside the package - that is expected. What matters is whether
+        # the output file appears at all.
+        shell: pwsh
+        run: |
+          $exe = 'tools/BrokerCheck/bin/Release/net48/BrokerCheck.exe'
+          $outPath = Join-Path $env:GITHUB_WORKSPACE 'brokercheck-direct-test.json'
+          if (Test-Path $outPath) { Remove-Item $outPath -Force }
+          & $exe $outPath
+          Write-Output "exit code: $LASTEXITCODE"
+          if (Test-Path $outPath) {
+            Write-Output "DIRECT_RUN_OK"
+            Get-Content -LiteralPath $outPath -Raw | Write-Output
+          } else {
+            throw "DIRECT_RUN_FAIL: exe did not write $outPath (exit code $LASTEXITCODE)"
+          }
+
       # Diagnostic (no sign-in, no save access): run the built exe OUTSIDE
       # the Xbox app package, directly in pwsh, with the output in the
       # workspace (NOT $env:TEMP, in case TEMP is redirected inside the
