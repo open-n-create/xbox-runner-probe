@@ -1,0 +1,124 @@
+name: Xbox sign-in relay test
+
+# Manual only. The run asks the Xbox sign-in broker for a device code,
+# commits it to relay/code.json, and waits (up to 12 min) for the user to
+# sign in on another device. When the token arrives it checks, from inside
+# the Xbox app package, whether the broker now sees a signed-in account.
+# No token is ever written to the repo or printed.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  signin-relay:
+    name: Relay a brokered device-code sign-in, then check the broker
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Install Xbox packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          winget install --id 9MWPM2CQNLHN --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          winget install --id 9MV0B5HZVK9Z --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          winget install --id 9WZDNCRD1HKW --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
+          Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '(?i)xbox|gamingservices|gamingapp' } |
+            Select-Object Name, Version | Format-Table | Out-String | Write-Output
+
+      - name: Build device-code helper
+        shell: pwsh
+        run: |
+          dotnet build tools/DeviceCodeHelper/DeviceCodeHelper.csproj -c Release
+
+      - name: Request device code and relay it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          git config user.name "muse-relay"
+          git config user.email "muse-relay@local"
+          $relayDir = Join-Path $env:GITHUB_WORKSPACE 'relay'
+          New-Item -ItemType Directory -Force -Path $relayDir | Out-Null
+          $codePath = Join-Path $relayDir 'code.json'
+          $resultPath = Join-Path $relayDir 'result.json'
+          foreach ($f in @($codePath, $resultPath)) { if (Test-Path $f) { Remove-Item $f -Force } }
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'tools/DeviceCodeHelper/bin/Release/net8.0/DeviceCodeHelper.exe'
+          $proc = Start-Process $exe -ArgumentList "`"$codePath`" `"$resultPath`"" -PassThru -NoNewWindow
+          $deadline = (Get-Date).AddSeconds(120)
+          while (-not (Test-Path $codePath) -and (Get-Date) -lt $deadline -and -not $proc.HasExited) { Start-Sleep -Seconds 5 }
+          if (-not (Test-Path $codePath)) {
+            $err = [ordered]@{ success = $false; error = 'helper did not produce a device code in 120s'; helperExited = $proc.HasExited }
+            ($err | ConvertTo-Json -Compress) | Out-File $resultPath -Encoding utf8
+            git add relay/result.json
+            git commit -m "Relay: no device code [skip ci]"
+            git push
+            throw 'No device code produced'
+          }
+          git add relay/code.json
+          git commit -m "Relay: device code ready [skip ci]"
+          git push
+          Write-Output "CODE_COMMITTED"
+          if (-not $proc.WaitForExit(720000)) {
+            Stop-Process $proc -Force -ErrorAction SilentlyContinue
+            $err = [ordered]@{ success = $false; error = 'timed out waiting for sign-in (12 min)' }
+            ($err | ConvertTo-Json -Compress) | Out-File $resultPath -Encoding utf8
+            git add relay/result.json
+            git commit -m "Relay: sign-in timed out [skip ci]"
+            git push
+            throw 'Sign-in timed out'
+          }
+          git add relay/result.json
+          git commit -m "Relay: sign-in result [skip ci]"
+          git push
+          Write-Output "RESULT_COMMITTED"
+          $LASTEXITCODE = 0
+
+      - name: Check broker for the signed-in account (in-package)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $report = [ordered]@{ signinCheck = $null; error = $null }
+          try {
+            $pkg = Get-AppxPackage -Name 'Microsoft.GamingApp' -ErrorAction Stop | Select-Object -First 1
+            $manifest = [xml](Get-Content -LiteralPath (Join-Path $pkg.InstallLocation 'AppxManifest.xml') -Raw)
+            $appNode = $manifest.Package.Applications.Application | Select-Object -First 1
+            $pfn = $pkg.PackageFamilyName
+            $appId = $appNode.Id
+            $probeSrc = Join-Path $env:GITHUB_WORKSPACE 'tools/signin-check.ps1'
+            $probeDst = Join-Path $env:TEMP 'signin-check.ps1'
+            Copy-Item -LiteralPath $probeSrc -Destination $probeDst -Force
+            $outPath = Join-Path $env:TEMP 'signin-check-result.json'
+            if (Test-Path $outPath) { Remove-Item $outPath -Force }
+            $ps51 = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+            $args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $probeDst + '" -Output "' + $outPath + '"'
+            $job = Start-Job -ScriptBlock {
+              param($pfn, $appId, $ps51, $args)
+              Invoke-CommandInDesktopPackage -PackageFamilyName $pfn -AppId $appId -PreventBreakaway -Command $ps51 -Args $args
+            } -ArgumentList $pfn, $appId, $ps51, $args
+            if (-not (Wait-Job $job -Timeout 120)) {
+              Stop-Job $job -ErrorAction SilentlyContinue
+              throw 'in-package invoke timed out (120s)'
+            }
+            Receive-Job $job -ErrorAction SilentlyContinue | Out-Null
+            $pollDeadline = (Get-Date).AddSeconds(240)
+            while (-not (Test-Path $outPath) -and (Get-Date) -lt $pollDeadline) { Start-Sleep -Seconds 5 }
+            if (-not (Test-Path $outPath)) { throw 'in-package output file never appeared (240s)' }
+            $report.signinCheck = Get-Content -LiteralPath $outPath -Raw | ConvertFrom-Json
+          } catch {
+            $report.error = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
+          }
+          $relayDir = Join-Path $env:GITHUB_WORKSPACE 'relay'
+          New-Item -ItemType Directory -Force -Path $relayDir | Out-Null
+          ($report | ConvertTo-Json -Depth 6) | Out-File (Join-Path $relayDir 'signin-check.json') -Encoding utf8
+          git config user.name "muse-relay"
+          git config user.email "muse-relay@local"
+          git add relay/signin-check.json
+          git commit -m "Relay: broker sign-in check [skip ci]"
+          git push
+          $LASTEXITCODE = 0
