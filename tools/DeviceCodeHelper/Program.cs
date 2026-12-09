@@ -17,7 +17,7 @@ class Program
         // Xbox client id used by SaveGarage's broker init (public client, no secret).
         string clientId = "000000004424da1f";
         var app = PublicClientApplicationBuilder.Create(clientId)
-            .WithBroker(true)
+            .WithBroker(new BrokerOptions(BrokerOptions.OperatingSystems.Windows))
             .WithRedirectUri("ms-appx-web://microsoft.authhost/")
             .Build();
         string[] scopes = new[] { "XboxLive.signin" };
