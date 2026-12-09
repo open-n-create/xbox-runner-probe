@@ -15,10 +15,11 @@ class Program
     {
         string codePath = args[0];
         string resultPath = args[1];
-        // Public Xbox/Minecraft client id supporting device-code flow
-        // (SaveGarage's hosted_auth uses this one; the broker's own
-        // init client id 000000004424da1f is not a standard OAuth client).
-        string clientId = "0000000048183522";
+        // Xbox app client id for MSAL-style auth (used by Xbox auth
+        // libraries with the consumers authority). The Live-only clients
+        // 000000004424da1f and 0000000048183522 are not registered in
+        // the login.microsoftonline.com consumers directory.
+        string clientId = "000000004C12AE6F";
         var app = PublicClientApplicationBuilder.Create(clientId)
             .WithAuthority("https://login.microsoftonline.com/consumers")
             .WithBroker(new BrokerOptions(BrokerOptions.OperatingSystems.Windows))
