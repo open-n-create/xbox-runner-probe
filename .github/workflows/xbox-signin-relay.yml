@@ -127,7 +127,7 @@ jobs:
             # PowerShell STA wait could. The .ps1 stays in the repo as the
             # fallback. The exe is run from its build folder so its
             # runtimeconfig + dll sit next to it.
-            $exe = Join-Path $env:GITHUB_WORKSPACE 'tools/BrokerCheck/bin/Release/net8.0-windows10.0.19041.0/BrokerCheck.exe'
+            $exe = Join-Path $env:GITHUB_WORKSPACE 'tools/BrokerCheck/bin/Release/net48/BrokerCheck.exe'
             if (-not (Test-Path $exe)) { throw "BrokerCheck.exe not found at $exe" }
             $outPath = Join-Path $env:TEMP 'signin-check-result.json'
             if (Test-Path $outPath) { Remove-Item $outPath -Force }
