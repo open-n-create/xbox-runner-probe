@@ -12,8 +12,8 @@
 // Writes {"userFound","xuid","gamertag","error","timestamp"} to the output
 // path AND prints the same JSON to stdout, so the result is visible in the
 // run log even if the file commit fails. Never writes tokens or signatures.
-using System.Runtime.WindowsRuntime;
 using Microsoft.GamePlatform.Services.Identity;
+using Windows.Foundation;
 
 var output = args.Length > 0
     ? args[0]
@@ -32,24 +32,39 @@ try
     var manager = new XboxAuthManager(init);
 
     Console.WriteLine("stage: calling TryAddDefaultUserSilentlyAsync");
-    var task = manager.TryAddDefaultUserSilentlyAsync().AsTask();
-    var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(60)));
-    if (completed != task)
+    var op = manager.TryAddDefaultUserSilentlyAsync();
+    var deadline = DateTime.UtcNow.AddSeconds(60);
+    while (op.Status == AsyncStatus.Started)
     {
-        throw new TimeoutException("TryAddDefaultUserSilentlyAsync timed out after 60s");
+        if (DateTime.UtcNow > deadline)
+        {
+            throw new TimeoutException("TryAddDefaultUserSilentlyAsync timed out after 60s");
+        }
+        Thread.Sleep(500);
     }
 
-    Console.WriteLine("stage: user returned");
-    User? user = await task;
-    if (user is not null && !string.IsNullOrEmpty(user.XuidStr))
+    Console.WriteLine("stage: user returned, status=" + op.Status);
+    if (op.Status == AsyncStatus.Completed)
     {
-        userFound = true;
-        xuid = user.XuidStr;
-        gamertag = user.Gamertag;
+        User? user = op.GetResults();
+        if (user is not null && !string.IsNullOrEmpty(user.XuidStr))
+        {
+            userFound = true;
+            xuid = user.XuidStr;
+            gamertag = user.Gamertag;
+        }
+        else
+        {
+            error = "No Xbox app account is signed in";
+        }
+    }
+    else if (op.Status == AsyncStatus.Error)
+    {
+        error = "Async error: " + op.ErrorCode;
     }
     else
     {
-        error = "No Xbox app account is signed in";
+        error = "Async operation canceled";
     }
 }
 catch (Exception ex)
