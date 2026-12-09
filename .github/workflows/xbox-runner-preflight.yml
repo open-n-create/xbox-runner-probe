@@ -36,7 +36,7 @@ jobs:
             Select-Object Name, Version |
             Format-Table | Out-String | Write-Output
 
-      - name: Read Xbox app manifest, try every launch method
+      - name: Launch Xbox app, dump broker types properly
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
@@ -56,10 +56,9 @@ jobs:
             Sort-Object Name |
             Select-Object Name, Status, StartType)
 
-          # Read the real Application Id + Executable from the Xbox app's own
-          # manifest instead of guessing the AUMID. The previous probe used
-          # Microsoft.XboxApp, then Microsoft.GamingApp!Microsoft.XboxApp,
-          # and both failed with "cannot find the file specified".
+          # Real Application Id + Executable from the manifest. The real Id
+          # turned out to be Microsoft.Xbox.App (not Microsoft.XboxApp),
+          # which is why the first two probes could not launch the app.
           $manifestAppId = $null
           $manifestExecutable = $null
           $manifestError = $null
@@ -80,7 +79,7 @@ jobs:
             $manifestError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
           }
 
-          # Try three launch methods and record each outcome.
+          # Launch with the manifest AUMID (proven to work in the last run).
           $attempts = @()
           if ($pfn -and $manifestAppId) {
             $aumid = "$pfn!$manifestAppId"
@@ -90,50 +89,74 @@ jobs:
             } catch {
               $attempts += @{ method = 'shell:AppsFolder manifest AUMID'; aumid = $aumid; success = $false; error = $_.Exception.GetType().Name + ': ' + $_.Exception.Message }
             }
-            try {
-              Start-Process "explorer.exe" -ArgumentList "shell:AppsFolder\$aumid" -ErrorAction Stop
-              $attempts += @{ method = 'explorer shell:AppsFolder manifest AUMID'; aumid = $aumid; success = $true; error = $null }
-            } catch {
-              $attempts += @{ method = 'explorer shell:AppsFolder manifest AUMID'; aumid = $aumid; success = $false; error = $_.Exception.GetType().Name + ': ' + $_.Exception.Message }
-            }
-          }
-          if ($installLocation -and $manifestExecutable) {
-            $exePath = Join-Path $installLocation $manifestExecutable
-            try {
-              Start-Process $exePath -ErrorAction Stop
-              $attempts += @{ method = 'direct exe'; exe = $exePath; success = $true; error = $null }
-            } catch {
-              $attempts += @{ method = 'direct exe'; exe = $exePath; success = $false; error = $_.Exception.GetType().Name + ': ' + $_.Exception.Message }
-            }
           }
           Start-Sleep -Seconds 30
           $xboxProcesses = @(Get-Process -ErrorAction SilentlyContinue |
             Where-Object { $_.ProcessName -match '(?i)xbox|gamingapp' } |
             Select-Object ProcessName, Id, StartTime)
 
-          # Dump real types from the broker .winmd, if reachable.
+          # Dump the REAL types from the broker .winmd using MetadataReader.
+          # Assembly.LoadFrom cannot read a .winmd (metadata-only), which is
+          # why every earlier probe reported zero types.
           $winmdPath = $null
-          $winmdTypes = @()
+          $winmdTotalTypes = 0
+          $winmdXboxAuthManagerTypes = @()
+          $winmdAuthBrokerTypes = @()
           $winmdError = $null
           try {
             $found = Get-ChildItem -Path "$env:ProgramFiles\WindowsApps" -Filter "Microsoft.GamePlatform.Services.winmd" -Recurse -ErrorAction Stop |
               Select-Object -First 1
             if ($found) {
               $winmdPath = $found.FullName
-              try {
-                $asm = [System.Reflection.Assembly]::LoadFrom($found.FullName)
-                $winmdTypes = @($asm.GetTypes() |
-                  Where-Object { $_.FullName -match '(?i)XboxAuthManager' } |
-                  Select-Object -ExpandProperty FullName)
-              } catch {
-                $winmdError = $_.Exception.GetType().Name
-              }
+              $cs = 'using System;
+using System.IO;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+public static class WinmdLister {
+  public static string[] ListTypes(string path) {
+    using var fs = File.OpenRead(path);
+    using var pe = new PEReader(fs);
+    var md = pe.GetMetadataReader();
+    var list = new System.Collections.Generic.List<string>();
+    foreach (var h in md.TypeDefinitions) {
+      var td = md.GetTypeDefinition(h);
+      var ns = md.GetString(td.Namespace);
+      var name = md.GetString(td.Name);
+      list.Add(string.IsNullOrEmpty(ns) ? name : ns + "." + name);
+    }
+    return list.ToArray();
+  }
+}'
+              Add-Type -TypeDefinition $cs -ErrorAction Stop
+              $allTypes = [WinmdLister]::ListTypes($winmdPath)
+              $winmdTotalTypes = $allTypes.Count
+              $winmdXboxAuthManagerTypes = @($allTypes | Where-Object { $_ -match '(?i)XboxAuthManager' })
+              $winmdAuthBrokerTypes = @($allTypes | Where-Object { $_ -match '(?i)Auth|Broker|Identity' } | Select-Object -First 50)
             }
           } catch {
-            $winmdError = $_.Exception.GetType().Name
+            $winmdError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
           }
 
-          # Re-probe the broker type AFTER the launch attempts.
+          # Proper WinRT presence check for the broker type.
+          $apiInfoPresent = $null
+          $apiInfoError = $null
+          try {
+            Add-Type -AssemblyName System.Runtime.WindowsRuntime -ErrorAction Stop
+            $apiInfoPresent = [Windows.Foundation.Metadata.ApiInformation]::IsTypePresent('Microsoft.GamePlatform.Services.Identity.XboxAuthManager')
+          } catch {
+            $apiInfoError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
+          }
+          # Same check in Windows PowerShell 5.1, where WinRT projections are native.
+          $apiInfo51 = $null
+          $apiInfo51Error = $null
+          try {
+            $out51 = powershell -NoProfile -Command "Add-Type -AssemblyName System.Runtime.WindowsRuntime; [Windows.Foundation.Metadata.ApiInformation]::IsTypePresent('Microsoft.GamePlatform.Services.Identity.XboxAuthManager')" 2>&1
+            $apiInfo51 = ($out51 -join ' ').Trim()
+          } catch {
+            $apiInfo51Error = $_.Exception.GetType().Name
+          }
+
+          # Old GetType probe, kept for comparison.
           $assemblyLoaded = $false
           $assemblyError = $null
           try {
@@ -142,6 +165,18 @@ jobs:
             $assemblyLoaded = $null -ne $type
           } catch {
             $assemblyError = $_.Exception.GetType().Name
+          }
+
+          # Shape of the in-package cmdlet (SaveGarage's native broker runs
+          # code inside the Xbox app package with this). Only listing
+          # parameters this round, not calling it.
+          $inPackageParams = @()
+          $inPackageError = $null
+          try {
+            $cmd = Get-Command Invoke-CommandInDesktopPackage -ErrorAction Stop
+            $inPackageParams = @($cmd.Parameters.Keys)
+          } catch {
+            $inPackageError = $_.Exception.GetType().Name + ': ' + $_.Exception.Message
           }
 
           $anyLaunchSucceeded = ($attempts | Where-Object { $_.success }).Count -gt 0
@@ -159,10 +194,18 @@ jobs:
             appLaunched = $anyLaunchSucceeded
             xboxProcesses = $xboxProcesses
             winmdPath = $winmdPath
-            winmdXboxAuthManagerTypes = $winmdTypes
+            winmdTotalTypes = $winmdTotalTypes
+            winmdXboxAuthManagerTypes = $winmdXboxAuthManagerTypes
+            winmdAuthBrokerTypes = $winmdAuthBrokerTypes
             winmdError = $winmdError
+            apiInfoPresent = $apiInfoPresent
+            apiInfoError = $apiInfoError
+            apiInfo51 = $apiInfo51
+            apiInfo51Error = $apiInfo51Error
             xboxAuthManagerTypeAvailable = $assemblyLoaded
             brokerAssemblyError = $assemblyError
+            inPackageParams = $inPackageParams
+            inPackageError = $inPackageError
             saveOrCredentialTransferred = $false
             xboxStorageCalled = $false
           }
@@ -180,15 +223,21 @@ jobs:
             "- Launch attempts: $($attempts.Count), succeeded: $(($attempts | Where-Object { $_.success }).Count)",
             "- Xbox processes running: $($xboxProcesses.Count)",
             "- Broker .winmd found: $($null -ne $winmdPath)",
-            "- XboxAuthManager types in .winmd: $($winmdTypes.Count)",
-            "- XboxAuthManager type available: $assemblyLoaded",
+            "- Total types in .winmd: $winmdTotalTypes",
+            "- XboxAuthManager types in .winmd: $($winmdXboxAuthManagerTypes.Count)",
+            "- Auth/Broker/Identity types in .winmd: $($winmdAuthBrokerTypes.Count)",
+            "- ApiInformation says type present: $apiInfoPresent",
+            "- ApiInformation (PS 5.1) says type present: $apiInfo51",
+            "- XboxAuthManager type available (GetType): $assemblyLoaded",
             '- Save or Xbox credential transferred: no',
             '- Xbox storage endpoint called: no'
           ) | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           if ($packageError) { Write-Output "AppX query error type: $packageError" }
           if ($manifestError) { Write-Output "Manifest error: $manifestError" }
-          if ($winmdError) { Write-Output "WinMD probe error type: $winmdError" }
+          if ($winmdError) { Write-Output "WinMD probe error: $winmdError" }
+          if ($apiInfoError) { Write-Output "ApiInformation error: $apiInfoError" }
           if ($assemblyError) { Write-Output "Broker assembly probe error type: $assemblyError" }
+          if ($inPackageError) { Write-Output "In-package cmdlet error: $inPackageError" }
 
       - name: Commit preflight report
         shell: pwsh
