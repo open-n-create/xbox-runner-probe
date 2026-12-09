@@ -31,7 +31,7 @@ jobs:
           winget install --id 9WZDNCRD1HKW --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
           Write-Output "XboxIdentityProvider winget exit: $LASTEXITCODE"
           Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -match '(?i)xbox|gamingservices' } |
+            Where-Object { $_.Name -match '(?i)xbox|gamingservices|gamingapp' } |
             Sort-Object Name |
             Select-Object Name, Version |
             Format-Table | Out-String | Write-Output
@@ -45,7 +45,7 @@ jobs:
           $packageError = $null
           try {
             $packages = @(Get-AppxPackage -AllUsers -ErrorAction Stop |
-              Where-Object { $_.Name -match '(?i)xbox|gamingservices' } |
+              Where-Object { $_.Name -match '(?i)xbox|gamingservices|gamingapp' } |
               Sort-Object Name |
               Select-Object Name, Version, PackageFamilyName, InstallLocation)
           } catch {
@@ -56,12 +56,14 @@ jobs:
             Sort-Object Name |
             Select-Object Name, Status, StartType)
 
-          # THE FIX: launch the Xbox app first. WinRT broker types register on
+          # Launch the Xbox app first. WinRT broker types register on
           # first launch; the Dec 8 probe checked before any launch and found
           # nothing. No sign-in happens here.
+          # NOTE: the Xbox app package is Microsoft.GamingApp, NOT
+          # Microsoft.XboxApp, so the AUMID uses GamingApp.
           $appLaunched = $false
           $appLaunchError = $null
-          $aumid = "Microsoft.XboxApp_8wekyb3d8bbwe!Microsoft.XboxApp"
+          $aumid = "Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.XboxApp"
           try {
             Start-Process "shell:AppsFolder\$aumid" -ErrorAction Stop
             $appLaunched = $true
@@ -70,7 +72,7 @@ jobs:
           }
           Start-Sleep -Seconds 30
           $xboxProcesses = @(Get-Process -ErrorAction SilentlyContinue |
-            Where-Object { $_.ProcessName -match '(?i)xbox' } |
+            Where-Object { $_.ProcessName -match '(?i)xbox|gamingapp' } |
             Select-Object ProcessName, Id, StartTime)
 
           # Dump real types from the broker .winmd, if reachable.
