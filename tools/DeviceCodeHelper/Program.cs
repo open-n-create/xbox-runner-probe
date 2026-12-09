@@ -42,6 +42,8 @@ class Program
                 };
                 File.WriteAllText(codePath, JsonSerializer.Serialize(code));
                 Console.WriteLine("DEVICE_CODE_WRITTEN");
+                Console.WriteLine("DEVICE_CODE: " + dc.UserCode);
+                Console.WriteLine("VERIFY_URL: " + dc.VerificationUrl);
                 return Task.CompletedTask;
             }).ExecuteAsync();
             var ok = new
