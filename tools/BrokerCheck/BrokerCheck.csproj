@@ -14,5 +14,8 @@
     <Reference Include="Microsoft.GamePlatform.Services" Condition="'$(GamePlatformWinmd)' != ''">
       <HintPath>$(GamePlatformWinmd)</HintPath>
     </Reference>
+    <Reference Include="Windows" Condition="'$(WindowsWinmd)' != ''">
+      <HintPath>$(WindowsWinmd)</HintPath>
+    </Reference>
   </ItemGroup>
 </Project>
