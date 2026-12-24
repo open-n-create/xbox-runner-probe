@@ -104,6 +104,7 @@ jobs:
           name: unity-ios-shell-probe
           path: |
             /tmp/probe.txt
+            /tmp/*.alf
             /tmp/unity-alf.log
             /tmp/unity-activate.log
             /tmp/unity-create.log
