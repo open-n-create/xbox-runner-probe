@@ -1,0 +1,68 @@
+name: unity-ios-shell-probe
+on:
+  push:
+    branches: [unity-ios-shell-probe]
+    paths: ['.github/workflows/unity-ios-shell.yml']
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - name: Runner info
+        run: |
+          uname -a; sw_vers; xcodebuild -version || true; df -h /
+      - name: Download Unity 2022.3.62f3 arm64 editor + iOS module
+        timeout-minutes: 15
+        run: |
+          curl -L --fail -o /tmp/Unity.pkg https://download.unity3d.com/download_unity/96770f904ca7/MacEditorInstallerArm64/Unity-2022.3.62f3.pkg
+          curl -L --fail -o /tmp/Unity-iOS.pkg https://download.unity3d.com/download_unity/96770f904ca7/MacEditorTargetInstaller/UnitySetup-iOS-Support-for-Editor-2022.3.62f3.pkg
+          ls -lh /tmp/*.pkg
+      - name: Install editor + iOS module
+        timeout-minutes: 12
+        run: |
+          sudo installer -pkg /tmp/Unity.pkg -target /
+          sudo installer -pkg /tmp/Unity-iOS.pkg -target /
+          ls /Applications/Unity/Hub/Editor/ 2>/dev/null || ls /Applications/Unity* 2>/dev/null || find /Applications -maxdepth 4 -name "Unity.app" 2>/dev/null
+      - name: Inspect iOS playback engine
+        run: |
+          UNITY_APP=$(find /Applications -maxdepth 6 -name "Unity.app" | head -1)
+          echo "UNITY_APP=$UNITY_APP" | tee /tmp/probe.txt
+          "$UNITY_APP/Contents/MacOS/Unity" -version >> /tmp/probe.txt 2>&1 || true
+          find "$UNITY_APP/Contents/PlaybackEngines/iOSSupport" -maxdepth 3 | head -100 | tee -a /tmp/probe.txt
+          du -sh "$UNITY_APP/Contents/PlaybackEngines/iOSSupport" | tee -a /tmp/probe.txt
+      - name: Attempt headless project create + iOS build (license check)
+        timeout-minutes: 8
+        run: |
+          UNITY_APP=$(find /Applications -maxdepth 6 -name "Unity.app" | head -1)
+          mkdir -p /tmp/ShellProj/Assets/Editor
+          cat > /tmp/ShellProj/Assets/Editor/Build.cs <<'CS'
+          using UnityEditor;
+          public class Build {
+            public static void IOS() {
+              var opts = new BuildPlayerOptions {
+                scenes = new string[0],
+                locationPathName = "/tmp/ShellXcode",
+                target = BuildTarget.iOS,
+                options = BuildOptions.None };
+              var report = BuildPipeline.BuildPlayer(opts);
+              UnityEngine.Debug.Log("BUILD RESULT: " + report.summary.result);
+            }
+          }
+          CS
+          "$UNITY_APP/Contents/MacOS/Unity" -batchmode -nographics -quit -createProject /tmp/ShellProj -logFile /tmp/unity-create.log; echo "create exit=$?" | tee -a /tmp/probe.txt
+          tail -50 /tmp/unity-create.log | tee -a /tmp/probe.txt
+          "$UNITY_APP/Contents/MacOS/Unity" -batchmode -nographics -quit -projectPath /tmp/ShellProj -buildTarget iOS -executeMethod Build.IOS -logFile /tmp/unity-build.log; echo "build exit=$?" | tee -a /tmp/probe.txt
+          tail -80 /tmp/unity-build.log | tee -a /tmp/probe.txt
+          ls -la /tmp/ShellXcode 2>/dev/null | tee -a /tmp/probe.txt || echo "no Xcode project produced" | tee -a /tmp/probe.txt
+        continue-on-error: true
+      - name: Upload probe logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-ios-shell-probe
+          path: |
+            /tmp/probe.txt
+            /tmp/unity-create.log
+            /tmp/unity-build.log
+          if-no-files-found: ignore
